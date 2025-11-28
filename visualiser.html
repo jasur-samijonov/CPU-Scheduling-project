@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CPU Scheduling Visualization</title>
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #f5f5f7;
+        margin: 0;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    h1 {
+        margin-bottom: 10px;
+    }
+    .top-bar {
+        margin-bottom: 12px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+    }
+    select, input, button {
+        padding: 6px 10px;
+        border-radius: 20px;
+        border: 1px solid #ccc;
+        font-size: 14px;
+    }
+    button {
+        border: none;
+        cursor: pointer;
+        font-weight: 600;
+        color: #fff;
+    }
+    #runBtn { background: #4e5bff; }
+    #pauseBtn { background: #ff8c42; }
+    #resetBtn { background: #555b66; }
+    #runBtn:disabled,
+    #pauseBtn:disabled,
+    #resetBtn:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+
+    .card {
+        background: #ffffff;
+        border-radius: 12px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.06);
+        padding: 16px;
+        margin: 8px 0;
+        width: 950px;
+    }
+    .card h2 {
+        margin-top: 0;
+        font-size: 18px;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: center;
+        font-size: 14px;
+    }
+    th, td {
+        border: 1px solid #e0e0e0;
+        padding: 6px;
+    }
+    th {
+        background: #f0f4ff;
+    }
+    input.cell {
+        width: 60px;
+        border-radius: 6px;
+        border: 1px solid #ddd;
+        padding: 3px 6px;
+        text-align: center;
+    }
+
+    .flex-row {
+        display: flex;
+        gap: 16px;
+        margin-top: 10px;
+    }
+    .mini-card {
+        flex: 1;
+        background: #ffffff;
+        border-radius: 12px;
+        box-shadow: 0 3px 8px rgba(0,0,0,0.05);
+        padding: 12px;
+        min-height: 90px;
+    }
+    .mini-card h3 {
+        margin-top: 0;
+        font-size: 15px;
+    }
+    .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        margin: 3px;
+        border-radius: 10px;
+        font-size: 13px;
+        background: #e5ecff;
+        font-weight: 600;
+    }
+    .badge.done {
+        background: #c8f7c5;
+    }
+    .cpu-box {
+        border-radius: 10px;
+        border: 2px dashed #d0d0e0;
+        padding: 18px;
+        text-align: center;
+        font-size: 20px;
+        font-weight: 700;
+        background: #fafbff;
+    }
+
+    #timeline {
+        margin-top: 8px;
+        display: flex;
+        align-items: flex-end;
+        min-height: 60px;
+        overflow-x: auto;
+    }
+    .time-col {
+        min-width: 34px;
+        text-align: center;
+        font-size: 11px;
+    }
+    .time-label {
+        color: #888;
+    }
+    .gantt-cell {
+        margin-top: 2px;
+        padding: 4px 0;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 600;
+    }
+    .gantt-idle {
+        background: #ececec;
+        color: #777;
+    }
+    .gantt-p {
+        background: #c3d6ff;
+        color: #222;
+    }
+
+    #currentTime {
+        margin-top: 6px;
+        font-size: 14px;
+    }
+
+    /* hideable columns */
+    .hide {
+        display: none;
+    }
+</style>
+</head>
+<body>
+
+<h1>CPU Scheduling Visualization</h1>
+
+<div class="top-bar">
+    <label>
+        Algorithm:
+        <select id="algoSelect">
+            <option value="FCFS">FCFS</option>
+            <option value="SJF">SJF (sort by burst)</option>
+            <option value="PRIO">Priority (non-preemptive)</option>
+            <option value="RR">Round Robin</option>
+        </select>
+    </label>
+
+    <label>
+        Quantum (RR):
+        <input type="number" id="quantumInput" value="2" min="1" style="width:60px;">
+    </label>
+
+    <label>
+        # Processes:
+        <input type="number" id="procCountInput" value="3" min="1" style="width:60px;">
+    </label>
+
+    <button id="runBtn">Run Simulation</button>
+    <button id="pauseBtn" disabled>Pause</button>
+    <button id="resetBtn">Reset</button>
+
+    <span id="currentTime">Current time: 0</span>
+</div>
+
+<div class="card">
+    <h2>Processes</h2>
+    <table id="procTable">
+        <thead>
+        <tr>
+            <th>PID</th>
+            <th class="col-arr">Arrival</th>
+            <th class="col-burst">Burst</th>
+            <th class="col-prio">Priority</th>
+            <th>Start</th>
+            <th>Finish</th>
+            <th>Wait</th>
+            <th>Turnaround</th>
+        </tr>
+        </thead>
+        <tbody>
+        <!-- rows built dynamically -->
+        </tbody>
+    </table>
+</div>
+
+<div class="flex-row">
+    <div class="mini-card">
+        <h3>Waiting Queue</h3>
+        <div id="waitingBox"><span class="badge">None</span></div>
+    </div>
+    <div class="mini-card">
+        <h3>CPU</h3>
+        <div class="cpu-box" id="cpuBox">IDLE</div>
+    </div>
+    <div class="mini-card">
+        <h3>Completed Processes</h3>
+        <div id="doneBox"><span class="badge">None</span></div>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Timeline (Gantt-like)</h2>
+    <div id="timeline"></div>
+</div>
+
+<script>
+/* ----------------- Dynamic table building ----------------- */
+function buildProcessTable(n) {
+    const tbody = document.querySelector("#procTable tbody");
+    tbody.innerHTML = "";
+    for (let i = 0; i < n; i++) {
+        const tr = document.createElement("tr");
+
+        const pidCell = document.createElement("td");
+        pidCell.textContent = "P" + (i + 1);
+        tr.appendChild(pidCell);
+
+        const tdArr = document.createElement("td");
+        tdArr.className = "col-arr";
+        const inArr = document.createElement("input");
+        inArr.className = "cell arr";
+        inArr.type = "number";
+        inArr.value = ""; // empty by default
+        tdArr.appendChild(inArr);
+        tr.appendChild(tdArr);
+
+        const tdBurst = document.createElement("td");
+        tdBurst.className = "col-burst";
+        const inBurst = document.createElement("input");
+        inBurst.className = "cell burst";
+        inBurst.type = "number";
+        inBurst.value = "";
+        tdBurst.appendChild(inBurst);
+        tr.appendChild(tdBurst);
+
+        const tdPrio = document.createElement("td");
+        tdPrio.className = "col-prio";
+        const inPrio = document.createElement("input");
+        inPrio.className = "cell prio";
+        inPrio.type = "number";
+        inPrio.value = "";
+        tdPrio.appendChild(inPrio);
+        tr.appendChild(tdPrio);
+
+        const tdStart = document.createElement("td");
+        const inStart = document.createElement("input");
+        inStart.className = "cell start";
+        inStart.type = "text";
+        inStart.disabled = true;
+        tdStart.appendChild(inStart);
+        tr.appendChild(tdStart);
+
+        const tdFinish = document.createElement("td");
+        const inFinish = document.createElement("input");
+        inFinish.className = "cell finish";
+        inFinish.type = "text";
+        inFinish.disabled = true;
+        tdFinish.appendChild(inFinish);
+        tr.appendChild(tdFinish);
+
+        const tdWait = document.createElement("td");
+        const inWait = document.createElement("input");
+        inWait.className = "cell wait";
+        inWait.type = "text";
+        inWait.disabled = true;
+        tdWait.appendChild(inWait);
+        tr.appendChild(tdWait);
+
+        const tdTat = document.createElement("td");
+        const inTat = document.createElement("input");
+        inTat.className = "cell tat";
+        inTat.type = "text";
+        inTat.disabled = true;
+        tdTat.appendChild(inTat);
+        tr.appendChild(tdTat);
+
+        tbody.appendChild(tr);
+    }
+}
+
+/* ----------------- Algorithm-specific column visibility ----------------- */
+function updateInputsForAlgo() {
+    const algo = document.getElementById("algoSelect").value;
+    const showArrival = (algo === "FCFS" || algo === "SJF" || algo === "PRIO");
+    const showPriority = (algo === "PRIO");
+    const quantumInput = document.getElementById("quantumInput");
+
+    // toggle arrival column
+    document.querySelectorAll(".col-arr").forEach(el => {
+        el.classList.toggle("hide", !showArrival);
+    });
+    // toggle priority column
+    document.querySelectorAll(".col-prio").forEach(el => {
+        el.classList.toggle("hide", !showPriority);
+    });
+
+    // quantum visible only for RR
+    if (algo === "RR") {
+        quantumInput.parentElement.style.display = "inline-block";
+    } else {
+        quantumInput.parentElement.style.display = "none";
+    }
+
+    // For RR: we conceptually treat all arrivals as 0 and ignore priority.
+}
+
+/* ----------------- Read / write metrics ----------------- */
+function getProcessesFromTable() {
+    const algo = document.getElementById("algoSelect").value;
+    const rows = document.querySelectorAll("#procTable tbody tr");
+    const procs = [];
+    rows.forEach((row, idx) => {
+        const pid = row.cells[0].innerText.trim();
+
+        const arrInput = row.querySelector(".arr");
+        const burstInput = row.querySelector(".burst");
+        const prioInput = row.querySelector(".prio");
+
+        let arrival = 0;
+        let priority = 0;
+
+        if (algo !== "RR") {
+            arrival = Number(arrInput ? arrInput.value : 0) || 0;
+        } else {
+            arrival = 0; // RR ignores arrival, treat as 0
+        }
+        const burst = Math.max(1, Number(burstInput ? burstInput.value : 0) || 0);
+
+        if (algo === "PRIO") {
+            priority = Number(prioInput ? prioInput.value : 0) || 0;
+        }
+
+        procs.push({ pid, arrival, burst, priority, index: idx });
+    });
+    return procs;
+}
+
+function writeMetricsToTable(metrics) {
+    const rows = document.querySelectorAll("#procTable tbody tr");
+    rows.forEach((row, idx) => {
+        const m = metrics[idx];
+        row.querySelector(".start").value  = m ? m.start  : "";
+        row.querySelector(".finish").value = m ? m.finish : "";
+        row.querySelector(".wait").value   = m ? m.wait   : "";
+        row.querySelector(".tat").value    = m ? m.tat    : "";
+    });
+}
+
+/* ----------------- Timeline builders ----------------- */
+function buildFCFS(procs) {
+    const p = [...procs].sort((a,b) => a.arrival - b.arrival);
+    const metrics = Array(procs.length).fill(null);
+    const timeline = [];
+    let t = 0;
+
+    for (const pr of p) {
+        if (t < pr.arrival) {
+            while (t < pr.arrival) {
+                timeline.push({ pid: "IDLE", t });
+                t++;
+            }
+        }
+        const start = t;
+        for (let k = 0; k < pr.burst; k++) {
+            timeline.push({ pid: pr.pid, t });
+            t++;
+        }
+        const finish = t;
+        const wait = start - pr.arrival;
+        const tat = finish - pr.arrival;
+        metrics[pr.index] = { start, finish, wait, tat };
+    }
+    return { timeline, metrics };
+}
+
+function buildSJF(procs) {
+    const p = [...procs].sort((a,b) => a.burst - b.burst);
+    const metrics = Array(procs.length).fill(null);
+    const timeline = [];
+    let t = 0;
+
+    for (const pr of p) {
+        if (t < pr.arrival) {
+            while (t < pr.arrival) {
+                timeline.push({ pid: "IDLE", t });
+                t++;
+            }
+        }
+        const start = t;
+        for (let k = 0; k < pr.burst; k++) {
+            timeline.push({ pid: pr.pid, t });
+            t++;
+        }
+        const finish = t;
+        const wait = start - pr.arrival;
+        const tat = finish - pr.arrival;
+        metrics[pr.index] = { start, finish, wait, tat };
+    }
+    return { timeline, metrics };
+}
+
+function buildPriority(procs) {
+    const p = [...procs].sort((a,b) => a.priority - b.priority);
+    const metrics = Array(procs.length).fill(null);
+    const timeline = [];
+    let t = 0;
+
+    for (const pr of p) {
+        const start = t;
+        for (let k = 0; k < pr.burst; k++) {
+            timeline.push({ pid: pr.pid, t });
+            t++;
+        }
+        const finish = t;
+        const wait = start;  // arrival treated as 0
+        const tat = finish;
+        metrics[pr.index] = { start, finish, wait, tat };
+    }
+    return { timeline, metrics };
+}
+
+function buildRR(procs, quantum) {
+    const metrics = Array(procs.length).fill(null);
+    const timeline = [];
+    const remaining = {};
+    const firstSeen = {};
+    let left = 0;
+
+    procs.forEach(p => {
+        remaining[p.pid] = p.burst;
+        left += p.burst;
+    });
+
+    let i = 0, t = 0;
+    while (left > 0) {
+        const p = procs[i];
+        if (remaining[p.pid] > 0) {
+            const use = Math.min(quantum, remaining[p.pid]);
+            for (let k = 0; k < use; k++) {
+                if (firstSeen[p.pid] === undefined) firstSeen[p.pid] = t;
+                timeline.push({ pid: p.pid, t });
+                remaining[p.pid]--;
+                left--;
+                t++;
+            }
+        }
+        i = (i + 1) % procs.length;
+    }
+
+    procs.forEach(pr => {
+        const start = firstSeen[pr.pid] ?? 0;
+        let finish = start;
+        for (let k = timeline.length - 1; k >= 0; k--) {
+            if (timeline[k].pid === pr.pid) { finish = timeline[k].t + 1; break; }
+        }
+        const tat = finish;          // arrival=0
+        const wait = tat - pr.burst;
+        metrics[pr.index] = { start, finish, wait, tat };
+    });
+
+    return { timeline, metrics };
+}
+
+/* ----------------- Rendering & simulation ----------------- */
+let currentTimeline = [];
+let currentMetrics = [];
+let simIndex = 0;
+let simTimer = null;
+let running = false;
+
+function renderTimeline(timeline) {
+    const cont = document.getElementById("timeline");
+    cont.innerHTML = "";
+    timeline.forEach(entry => {
+        const col = document.createElement("div");
+        col.className = "time-col";
+        const lbl = document.createElement("div");
+        lbl.className = "time-label";
+        lbl.textContent = entry.t;
+        const cell = document.createElement("div");
+        cell.className = "gantt-cell " +
+            (entry.pid === "IDLE" ? "gantt-idle" : "gantt-p");
+        cell.textContent = entry.pid;
+        col.appendChild(lbl);
+        col.appendChild(cell);
+        cont.appendChild(col);
+    });
+}
+
+function resetQueues() {
+    const waitingBox = document.getElementById("waitingBox");
+    const doneBox = document.getElementById("doneBox");
+    waitingBox.innerHTML = "<span class='badge'>None</span>";
+    doneBox.innerHTML = "<span class='badge'>None</span>";
+    document.getElementById("cpuBox").textContent = "IDLE";
+    document.getElementById("currentTime").textContent = "Current time: 0";
+}
+
+function stepSimulation() {
+    if (simIndex >= currentTimeline.length) {
+        clearInterval(simTimer);
+        running = false;
+        document.getElementById("cpuBox").textContent = "IDLE";
+        return;
+    }
+
+    const entry = currentTimeline[simIndex];
+    const t = entry.t;
+    const pid = entry.pid;
+
+    document.getElementById("currentTime").textContent = "Current time: " + t;
+    document.getElementById("cpuBox").textContent = (pid === "IDLE" ? "IDLE" : pid);
+
+    const waitingBox = document.getElementById("waitingBox");
+    const doneBox = document.getElementById("doneBox");
+
+    const remainingMap = {};
+    currentTimeline.slice(simIndex + 1).forEach(e => {
+        if (e.pid !== "IDLE") remainingMap[e.pid] = true;
+    });
+
+    waitingBox.innerHTML = "";
+    const inQueue = Object.keys(remainingMap);
+    if (inQueue.length === 0) {
+        waitingBox.innerHTML = "<span class='badge'>None</span>";
+    } else {
+        inQueue.forEach(p => {
+            const b = document.createElement("span");
+            b.className = "badge";
+            b.textContent = p;
+            waitingBox.appendChild(b);
+        });
+    }
+
+    const completedSet = new Set();
+    currentTimeline.slice(0, simIndex + 1).forEach(e => {
+        if (e.pid !== "IDLE" && !remainingMap[e.pid]) {
+            completedSet.add(e.pid);
+        }
+    });
+    doneBox.innerHTML = "";
+    if (completedSet.size === 0) {
+        doneBox.innerHTML = "<span class='badge'>None</span>";
+    } else {
+        completedSet.forEach(p => {
+            const b = document.createElement("span");
+            b.className = "badge done";
+            b.textContent = p;
+            doneBox.appendChild(b);
+        });
+    }
+
+    simIndex++;
+}
+
+/* ----------------- Button handlers ----------------- */
+document.getElementById("runBtn").onclick = function () {
+    const procs = getProcessesFromTable();
+    if (procs.length === 0) return;
+
+    const algo = document.getElementById("algoSelect").value;
+    const q = Math.max(1, Number(document.getElementById("quantumInput").value) || 1);
+
+    let result;
+    if (algo === "FCFS")       result = buildFCFS(procs);
+    else if (algo === "SJF")  result = buildSJF(procs);
+    else if (algo === "PRIO") result = buildPriority(procs);
+    else                      result = buildRR(procs, q);
+
+    currentTimeline = result.timeline;
+    currentMetrics  = result.metrics;
+    renderTimeline(currentTimeline);
+    writeMetricsToTable(currentMetrics);
+    resetQueues();
+
+    simIndex = 0;
+    if (simTimer) clearInterval(simTimer);
+    simTimer = setInterval(stepSimulation, 600);
+    running = true;
+    document.getElementById("pauseBtn").disabled = false;
+};
+
+document.getElementById("pauseBtn").onclick = function () {
+    if (!running) return;
+    clearInterval(simTimer);
+    running = false;
+};
+
+document.getElementById("resetBtn").onclick = function () {
+    if (simTimer) clearInterval(simTimer);
+    running = false;
+    simIndex = 0;
+    currentTimeline = [];
+    currentMetrics = [];
+    document.getElementById("timeline").innerHTML = "";
+    resetQueues();
+    writeMetricsToTable([]);
+    document.getElementById("currentTime").textContent = "Current time: 0";
+    document.getElementById("pauseBtn").disabled = true;
+};
+
+/* ----------------- Dynamic controls ----------------- */
+document.getElementById("algoSelect").addEventListener("change", () => {
+    updateInputsForAlgo();
+});
+
+document.getElementById("procCountInput").addEventListener("change", () => {
+    const n = Math.max(1, Number(document.getElementById("procCountInput").value) || 1);
+    buildProcessTable(n);
+    updateInputsForAlgo();
+});
+
+/* ----------------- Initial setup ----------------- */
+buildProcessTable(3);   // default 3 processes
+updateInputsForAlgo();
+resetQueues();
+</script>
+</body>
+</html>
